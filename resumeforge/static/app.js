@@ -760,7 +760,7 @@ async function importFile(event) {
   const file = event.target.files?.[0];
   if (!file) return;
   try {
-    if (!/\.(pdf|docx)$/i.test(file.name)) throw new Error("Choose a PDF or DOCX file.");
+    if (!/\.(pdf|docx|json)$/i.test(file.name)) throw new Error("Choose a PDF, DOCX or profile JSON file.");
     if (file.size > 10 * 1024 * 1024) throw new Error("Choose a resume file no larger than 10 MiB.");
     const currentSettings = settings();
     state.importing = true;
@@ -897,7 +897,7 @@ async function bootstrap() {
     }
     if (!state.profile) {
       $("profile-name").textContent = "Import your source";
-      $("profile-summary").textContent = "Start with a PDF or DOCX resume.";
+      $("profile-summary").textContent = "Start with a PDF, DOCX or profile JSON.";
     }
   } catch (error) {
     $("profile-name").textContent = "Server unavailable";

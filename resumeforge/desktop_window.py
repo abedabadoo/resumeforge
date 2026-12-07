@@ -172,7 +172,7 @@ class MainWindow(QMainWindow):
         top.setVerticalSpacing(8)
         self.brand = plain_label("ResumeForge", "brand")
         self.account = plain_label("", "account")
-        self.import_button = button("Import resume…", "importButton", self.import_resume)
+        self.import_button = button("Import resume/profile…", "importButton", self.import_resume)
         self.save_button = button("Save workspace", "saveButton", self.save_workspace)
         self.settings_button = button("Model settings…", "settingsButton", self.configure_model)
         self.update_button = button("Check for updates…", "updateButton", self.check_for_updates)
@@ -781,7 +781,7 @@ class MainWindow(QMainWindow):
             self.status.setText("Model settings updated.")
 
     def import_resume(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Import resume", "", "Resume files (*.pdf *.docx)")
+        path, _ = QFileDialog.getOpenFileName(self, "Import resume", "", "Resume or profile files (*.pdf *.docx *.json)")
         if not path:
             return
         incoming = Path(path)
@@ -789,7 +789,7 @@ class MainWindow(QMainWindow):
 
         def read_source(progress):
             if incoming.stat().st_size > MAX_BYTES:
-                raise ValueError("Choose a PDF or DOCX smaller than 10 MiB.")
+                raise ValueError("Choose a PDF, DOCX or profile JSON smaller than 10 MiB.")
             return import_document(incoming.name, incoming.read_bytes(), settings)
 
         self._start("Reading the source document…", read_source, self._import_finished)

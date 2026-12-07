@@ -283,6 +283,18 @@ def _check_verbatim(profile: Profile, text: str) -> list[str]:
 def import_document(filename: str, content: bytes, settings: ModelSettings) -> dict:
     """Return an exact known profile, cautious AI mapping, or text for mapping."""
     settings = ModelSettings.model_validate(settings)
+    name = str(filename).replace("\\\\", "/").rsplit("/", 1)[-1]
+    if Path(name).suffix.lower() == ".json":
+        if not isinstance(content, bytes) or not content:
+            raise ValueError("Choose a non-empty profile JSON file.")
+        if len(content) > MAX_BYTES:
+            raise ValueError("Profile exceeds the 10 MiB upload limit.")
+        from .profile_transfer import load_profile_json
+        profile = load_profile_json(content)
+        warnings = ["Review the imported profile before building. This replaces the source profile if accepted."]
+        return {"profile": profile.model_dump(), "text": "", "warnings": warnings,
+                "inspection": {"format": "json", "filename": name, "byte_size": len(content),
+                               "sha256": hashlib.sha256(content).hexdigest(), "warnings": warnings}}
     inspection = inspect_document(filename, content)
     warnings = list(inspection["warnings"])
     result = {"profile": None, "text": inspection["text"], "warnings": warnings, "inspection": inspection}
