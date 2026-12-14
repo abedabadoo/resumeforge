@@ -49,6 +49,15 @@ class ProfileRepairTests(unittest.TestCase):
         self.assertFalse(add_missing_employment(profile))
         self.assertEqual(profile, original)
 
+    def test_existing_owner_profile_matches_without_mocking_identity(self):
+        fixture_path = Path(__file__).resolve().parents[1] / "examples" / "abu.profile.json"
+        profile = json.loads(fixture_path.read_text(encoding="utf-8"))
+        original = copy.deepcopy(profile)
+        self.assertTrue(add_missing_employment(profile))
+        self.assertEqual(profile["roles"][1:], original["roles"])
+        self.assertEqual(profile["roles"][0]["company"], "WhiteDog Cyber")
+        self.assertFalse(add_missing_employment(profile))
+
     def test_existing_whitedog_is_preserved(self):
         profile = fixture()
         profile["roles"][0]["company"] = "White Dog Cyber"
