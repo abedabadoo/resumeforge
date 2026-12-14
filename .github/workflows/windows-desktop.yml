@@ -141,7 +141,7 @@ jobs:
 
   publish:
     name: Publish the tested Windows downloads
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main')
     needs: windows-x64
     runs-on: ubuntu-latest
     permissions:
@@ -157,6 +157,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.windows-x64.outputs.release_tag }}
         run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            main_sha="$(gh api "repos/$GH_REPO/branches/main" --jq '.commit.sha')"
+            if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+              echo "A newer commit superseded this build."
+              exit 0
+            fi
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "Version already published; increment the version for a new release."
+              exit 0
+            fi
+          fi
           if existing=$(gh api "repos/$GH_REPO/commits/$TAG" --jq '.sha' 2>/dev/null); then
             test "$existing" = "$GITHUB_SHA" || { echo "Tag already points to another commit"; exit 1; }
           fi
