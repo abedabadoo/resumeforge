@@ -3,6 +3,27 @@
   "contact": "+1 (513) 499-1545 | abu@abualnajjar.com | Cincinnati, OH, USA | linkedin.com/in/abualnajjar/",
   "roles": [
     {
+      "id": "whitedog-cyber-2026",
+      "company": "WhiteDog Cyber",
+      "title": "Information Security Analyst",
+      "dates": "September 2026 - Present",
+      "location": "Cincinnati, OH, USA",
+      "bullets": [
+        {
+          "id": "whitedog-cyber-2026-1",
+          "text": "Analyze security logs and triage alerts in a 24/7 security operations center supporting SOC-as-a-Service customers."
+        },
+        {
+          "id": "whitedog-cyber-2026-2",
+          "text": "Support incident response, threat analysis and vulnerability investigations."
+        },
+        {
+          "id": "whitedog-cyber-2026-3",
+          "text": "Document investigation findings, security events and recommended remediation actions for reporting and escalation."
+        }
+      ]
+    },
+    {
       "id": "experience_1",
       "company": "Procter & Gamble",
       "title": "Security Engineer",
