@@ -132,31 +132,54 @@ class WorkflowDesktopTests(unittest.TestCase):
         w.job.setPlainText("Different position at New Company")
         self.assertIn("outdated", w.cover_status.text().lower())
 
-    def test_concurrent_workspace_save_failure_revokes_export(self):
-        w=self.window
-        w.result={'status':'ready','report':{'geometry_passed':True,'quality_review':{'passed':True},'pdf_sha256':'old'}}
-        w.run_dir=Path(self.temp.name)/'runs'/('b'*32)
-        with patch('resumeforge.desktop_window.save_draft',side_effect=ValueError('Workspace changed elsewhere')):
+    def test_concurrent_workspace_save_failure_preserves_checked_document_recovery(
+        self,
+    ):
+        w = self.window
+        w.result = {
+            "status": "ready",
+            "report": {
+                "geometry_passed": True,
+                "quality_review": {"passed": True},
+                "pdf_sha256": "old",
+            },
+        }
+        w.run_dir = Path(self.temp.name) / "runs" / ("b" * 32)
+        with patch(
+            "resumeforge.desktop_window.save_draft",
+            side_effect=ValueError("Workspace changed elsewhere"),
+        ):
             self.assertFalse(w.save_workspace())
-        self.assertFalse(w._can_export())
-        self.assertIn('changed elsewhere',w.status.text())
+        self.assertTrue(w._can_export())
+        self.assertTrue(w.export_button.isEnabled())
+        self.assertIsNotNone(w.run_dir)
+        self.assertIn("changed elsewhere", w.status.text())
 
     def test_modified_letter_is_not_reported_as_checked(self):
-        w=self.window
-        w.workflow.setCurrentIndex(w.workflow.findData('quick-part-time'))
-        w.result={'status':'ready','report':{'geometry_passed':True,'quality_review':{'passed':True},'pdf_sha256':'checked-resume'}}
-        w.run_dir=Path(self.temp.name)/'runs'/('c'*32)
-        output=Path(self.temp.name)/'letter.pdf'
-        output.write_bytes(b'%PDF-checked')
-        w._record_cover_letter(output,'Checked text')
-        output.write_bytes(b'%PDF-modified')
+        w = self.window
+        w.workflow.setCurrentIndex(w.workflow.findData("quick-part-time"))
+        w.result = {
+            "status": "ready",
+            "report": {
+                "geometry_passed": True,
+                "quality_review": {"passed": True},
+                "pdf_sha256": "checked-resume",
+            },
+        }
+        w.run_dir = Path(self.temp.name) / "runs" / ("c" * 32)
+        output = Path(self.temp.name) / "letter.pdf"
+        output.write_bytes(b"%PDF-checked")
+        w._record_cover_letter(output, "Checked text")
+        output.write_bytes(b"%PDF-modified")
         w._refresh_cover_status()
-        self.assertIn('outdated',w.cover_status.text().lower())
+        self.assertIn("outdated", w.cover_status.text().lower())
 
     def test_quick_mode_allows_verified_source_wording_without_inspiration(self):
-        w=self.window
-        w.workflow.setCurrentIndex(w.workflow.findData('quick-part-time'))
-        w.policy.setCurrentIndex(w.policy.findData('verified'))
-        self.assertEqual(w._current_settings().wording_policy,'verified')
-        self.assertEqual(w._current_settings().draft_mode,'grounded')
-        self.assertFalse(w.policy.model().item(w.policy.findData('inspiration')).isEnabled())
+        w = self.window
+        w.workflow.setCurrentIndex(w.workflow.findData("quick-part-time"))
+        w.policy.setCurrentIndex(w.policy.findData("verified"))
+        self.assertEqual(w._current_settings().wording_policy, "verified")
+        self.assertEqual(w._current_settings().draft_mode, "grounded")
+        self.assertFalse(
+            w.policy.model().item(w.policy.findData("inspiration")).isEnabled()
+        )

@@ -47,7 +47,9 @@ class ProfileRepairTests(unittest.TestCase):
         self.assertEqual(draft["profile"]["facts"], original["facts"])
         self.assertEqual(draft["profile"]["skills"], original["skills"])
         self.assertEqual(draft["profile"]["roles"][0]["company"], "WhiteDog Cyber")
-        self.assertEqual(draft["profile"]["roles"][0]["dates"], "September 2026 - Present")
+        self.assertEqual(
+            draft["profile"]["roles"][0]["dates"], "September 2026 - Present"
+        )
         self.assertEqual(draft["settings"], {"provider": "none"})
         self.assertEqual(draft["job_description"], "Existing job")
         self.assertIsNone(draft["last_run"])
@@ -60,7 +62,9 @@ class ProfileRepairTests(unittest.TestCase):
         self.assertEqual(profile, original)
 
     def test_existing_owner_profile_matches_without_mocking_identity(self):
-        fixture_path = Path(__file__).resolve().parents[1] / "examples" / "abu.profile.json"
+        fixture_path = (
+            Path(__file__).resolve().parents[1] / "examples" / "abu.profile.json"
+        )
         profile = json.loads(fixture_path.read_text(encoding="utf-8"))
         original = copy.deepcopy(profile)
         self.assertTrue(add_missing_employment(profile))
@@ -83,7 +87,8 @@ class ProfileRepairTests(unittest.TestCase):
             with patch("resumeforge.profile_repair._owner_profile", return_value=True):
                 repaired = load_draft(path)
                 self.assertEqual(
-                    repaired, json.loads((path / "draft.json").read_text(encoding="utf-8"))
+                    repaired,
+                    json.loads((path / "draft.json").read_text(encoding="utf-8")),
                 )
                 self.assertEqual(load_draft(path), repaired)
 
@@ -122,14 +127,18 @@ class ProfileLifecycleTests(unittest.TestCase):
             "version": 2,
             "profile": fixture(),
             "settings": {},
-            "profile_sync": {"version": 1, "source_path": "/master/source-profile.json"},
+            "profile_sync": {
+                "version": 1,
+                "source_path": "/master/source-profile.json",
+            },
         }
         save_draft(tmp_path, draft)
         save_draft(tmp_path, {"version": 2, "profile": fixture(), "settings": {}})
         assert load_draft(tmp_path)["profile_sync"] == draft["profile_sync"]
         assert not (tmp_path / "source-profile.json").exists()
         save_draft(
-            tmp_path, {"version": 2, "profile": fixture(), "settings": {}, "profile_sync": {}}
+            tmp_path,
+            {"version": 2, "profile": fixture(), "settings": {}, "profile_sync": {}},
         )
         assert load_draft(tmp_path)["profile_sync"] == draft["profile_sync"]
         assert not (tmp_path / "source-profile.json").exists()
@@ -139,7 +148,10 @@ class ProfileLifecycleTests(unittest.TestCase):
         save_draft(tmp_path, {"version": 2, "profile": fixture(), "settings": {}})
         before = (tmp_path / "draft.json").read_bytes()
         with self.assertRaises(ValueError):
-            save_draft(tmp_path, {"version": 2, "profile": {"name": "Incomplete"}, "settings": {}})
+            save_draft(
+                tmp_path,
+                {"version": 2, "profile": {"name": "Incomplete"}, "settings": {}},
+            )
         assert (tmp_path / "draft.json").read_bytes() == before
 
     def test_concurrent_editor_stale_snapshot_cannot_overwrite_changes(self):
@@ -165,7 +177,9 @@ class ProfileLifecycleTests(unittest.TestCase):
         before = (self.path / "draft.json").read_bytes()
         with _workspace_lock(self.path):
             with self.assertRaisesRegex(ValueError, "Another application"):
-                save_draft(self.path, {"version": 2, "profile": fixture(), "settings": {}})
+                save_draft(
+                    self.path, {"version": 2, "profile": fixture(), "settings": {}}
+                )
         assert (self.path / "draft.json").read_bytes() == before
 
     def test_interrupted_atomic_replace_keeps_saved_profile(self):
@@ -174,7 +188,8 @@ class ProfileLifecycleTests(unittest.TestCase):
         update = load_draft(self.path)
         update["profile"]["skills"] = ["A verified new skill"]
         with patch(
-            "resumeforge.desktop_support.os.replace", side_effect=OSError("Interrupted save")
+            "resumeforge.desktop_support.os.replace",
+            side_effect=OSError("Interrupted save"),
         ):
             with self.assertRaisesRegex(OSError, "Interrupted save"):
                 save_draft(self.path, update)
@@ -189,6 +204,9 @@ class ProfileLifecycleTests(unittest.TestCase):
         inherit_source(draft, master, self.path)
         draft["profile"]["roles"][0]["bullets"][0]["text"] = "Intentional local edit."
         master["profile"]["skills"] = ["A verified source change"]
+        master["profile"]["roles"][0]["bullets"][0]["text"] = (
+            "A conflicting verified source edit."
+        )
         inherit_source(draft, master, self.path)
         assert draft["last_run"] is None
         draft.update(last_run="b" * 32, analyzed=True)
@@ -200,6 +218,29 @@ class ProfileLifecycleTests(unittest.TestCase):
         master["profile"]["skills"].append("A later source change")
         inherit_source(draft, master, self.path)
         assert draft["last_run"] is None
+
+    def test_role_merge_keeps_local_wording_and_adds_new_employer(self):
+        from resumeforge.profile_sync import inherit_source
+        import copy
+
+        master = {"profile": fixture(), "settings": {}}
+        draft = copy.deepcopy(master)
+        inherit_source(draft, master, self.path)
+        draft["profile"]["roles"][0]["bullets"][0]["text"] = "Local verified detail."
+        new = copy.deepcopy(master["profile"]["roles"][0])
+        new["id"] = "new-role"
+        new["company"] = "Another Example Employer"
+        for i, bullet in enumerate(new["bullets"]):
+            bullet["id"] = "new-role-" + str(i)
+        master["profile"]["roles"].insert(0, new)
+        master["profile"]["roles"][1]["bullets"].append(
+            {"id": "new-proof", "text": "Additional verified source evidence."}
+        )
+        inherit_source(draft, master, self.path)
+        assert draft["profile"]["roles"][0]["company"] == "Another Example Employer"
+        old = draft["profile"]["roles"][1]
+        assert old["bullets"][0]["text"] == "Local verified detail."
+        assert any(b["id"] == "new-proof" for b in old["bullets"])
 
 
 if __name__ == "__main__":

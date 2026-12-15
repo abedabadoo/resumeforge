@@ -1,4 +1,5 @@
 """Native desktop editor for the same engine used by the command-line interface."""
+
 from __future__ import annotations
 
 import json
@@ -11,10 +12,28 @@ from uuid import uuid4
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout, QLineEdit,
-    QListWidget, QListWidgetItem, QMainWindow, QFileDialog, QMessageBox, QPlainTextEdit,
-    QDialog, QDialogButtonBox,
-    QProgressBar, QPushButton, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QFileDialog,
+    QMessageBox,
+    QPlainTextEdit,
+    QDialog,
+    QDialogButtonBox,
+    QProgressBar,
+    QPushButton,
+    QSplitter,
+    QStackedWidget,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .desktop_preview import PagePreview, plain_label
 from .desktop_support import export_checked, load_draft, save_draft
@@ -80,10 +99,13 @@ def role_text(role):
     return f"{role.title} · {role.company}"
 
 
-DEFAULT_BRIEF = "Give the highest-ranked priorities the most space in experience and skills."
+DEFAULT_BRIEF = (
+    "Give the highest-ranked priorities the most space in experience and skills."
+)
 
 
 STYLE = """
+QDialog { background: #f3f5f4; color: #192c2a; }
 QMainWindow, QWidget#workspace { background: #f3f5f4; color: #192c2a; }
 QWidget#banner { background: #174b46; }
 QLabel#brand { font-size: 24px; font-weight: bold; color: white; }
@@ -125,8 +147,11 @@ class MainWindow(QMainWindow):
         self._pending_workspace = None
         self.job_company = ""
         self.job_title = ""
-        self.profile = Profile.model_validate_json((Path(__file__).with_name("data") /
-                                                    "abu.profile.json").read_text(encoding="utf-8"))
+        self.profile = Profile.model_validate_json(
+            (Path(__file__).with_name("data") / "abu.profile.json").read_text(
+                encoding="utf-8"
+            )
+        )
         self.settings = default_settings()
         self.ideas = {}
         self._analyzed_job = None
@@ -135,6 +160,7 @@ class MainWindow(QMainWindow):
         self.run_dir = None
         self._reviewed_plan = False
         self.worker = None
+        self._cancel_requested = threading.Event()
         self._on_success = None
         self._dirty = False
         self.signals = TaskSignals(self)
@@ -161,7 +187,7 @@ class MainWindow(QMainWindow):
         self.policy.currentIndexChanged.connect(self._input_changed)
         self.workflow.currentIndexChanged.connect(self._workflow_changed)
         for widget in (self.company_input, self.title_input, self.availability_input):
-            widget.textChanged.connect(self._input_changed)
+            widget.textChanged.connect(self._metadata_changed)
         self.idea_topic.textChanged.connect(self._scratch_changed)
         QShortcut(QKeySequence.StandardKey.Save, self, activated=self.save_workspace)
 
@@ -180,15 +206,33 @@ class MainWindow(QMainWindow):
         top.setVerticalSpacing(8)
         self.brand = plain_label("ResumeForge", "brand")
         self.account = plain_label("", "account")
-        self.import_button = button("Import resume/profile…", "importButton", self.import_resume)
+        self.import_button = button(
+            "Import resume/profile…", "importButton", self.import_resume
+        )
         self.save_button = button("Save workspace", "saveButton", self.save_workspace)
-        self.settings_button = button("Model settings…", "settingsButton", self.configure_model)
-        self.update_button = button("Check for updates…", "updateButton", self.check_for_updates)
-        controls = [self.import_button, self.save_button, self.settings_button]
-        if os.environ.get("RESUMEFORGE_COMBINED") != "1" and (
-            sys.platform == "win32" or (sys.platform == "darwin" and getattr(sys, "frozen", False))
-        ):
-            controls.append(self.update_button)
+        self.settings_button = button(
+            "Model settings…", "settingsButton", self.configure_model
+        )
+        self.update_button = button(
+            "Check for updates…", "updateButton", self.check_for_updates
+        )
+        from .document_history import show_documents
+        from .profile_tools import show_profile_tools
+
+        self.documents_button = button(
+            "Saved documents…", "documentsButton", lambda: show_documents(self)
+        )
+        self.applicant_button = button(
+            "Applicant & backups…", "applicantButton", lambda: show_profile_tools(self)
+        )
+        controls = [
+            self.import_button,
+            self.save_button,
+            self.settings_button,
+            self.documents_button,
+            self.applicant_button,
+            self.update_button,
+        ]
         self.header_controls = controls
         self.header_grid = top
         self.layout_mode = None
@@ -210,12 +254,16 @@ class MainWindow(QMainWindow):
         self.analysis_notes = QPlainTextEdit()
         self.analysis_notes.setReadOnly(True)
         self.analysis_notes.setObjectName("analysisNotes")
-        self.analysis_notes.setPlaceholderText("Analyze a job description to compare its requirements with the source resume.")
+        self.analysis_notes.setPlaceholderText(
+            "Analyze a job description to compare its requirements with the source resume."
+        )
         self.right.addTab(self.analysis_notes, "Job analysis")
         self.review_notes = QPlainTextEdit()
         self.review_notes.setReadOnly(True)
         self.review_notes.setObjectName("reviewNotes")
-        self.review_notes.setPlaceholderText("Build a resume to see the changes, keyword coverage, and review notes.")
+        self.review_notes.setPlaceholderText(
+            "Build a resume to see the changes, keyword coverage, and review notes."
+        )
         self.right.addTab(self.review_notes, "Changes and checks")
         self.splitter.addWidget(self.right)
         self.splitter.setStretchFactor(0, 3)
@@ -226,23 +274,40 @@ class MainWindow(QMainWindow):
         self.progress.setTextVisible(False)
         self.progress.hide()
         content.addWidget(self.progress)
+        self.cancel_button = button(
+            "Cancel current operation", "cancelOperation", self.cancel_operation
+        )
+        self.cancel_button.hide()
+        content.addWidget(self.cancel_button)
         footer = QGridLayout()
-        self.status = plain_label("Paste a job description to see its priorities.", "runStatus")
+        self.status = plain_label(
+            "Paste a job description to see its priorities.", "runStatus"
+        )
         self.status.setWordWrap(True)
         footer.addWidget(self.status, 0, 0, 1, 3)
-        self.review_button = button("Review proposed claims…", "reviewButton", self.review_claims)
+        self.review_button = button(
+            "Review proposed claims…", "reviewButton", self.review_claims
+        )
         self.review_button.hide()
         footer.addWidget(self.review_button, 1, 0)
-        self.edit_bullets_button = button("Edit generated bullets…", "editGenerated", self.edit_generated)
+        self.edit_bullets_button = button(
+            "Edit generated bullets…", "editGenerated", self.edit_generated
+        )
         self.edit_bullets_button.hide()
         footer.addWidget(self.edit_bullets_button, 1, 1)
-        self.export_button = button("Save checked PDF…", "exportButton", self.export_pdf)
+        self.export_button = button(
+            "Save checked PDF…", "exportButton", self.export_pdf
+        )
         self.export_button.setEnabled(False)
         footer.addWidget(self.export_button, 1, 2)
-        self.cover_button = button("Create cover letter…", "coverButton", self.create_cover_letter)
+        self.cover_button = button(
+            "Create cover letter…", "coverButton", self.create_cover_letter
+        )
         self.cover_button.setEnabled(False)
         footer.addWidget(self.cover_button, 2, 2)
-        self.cover_status = plain_label("Create a cover letter after checking the resume.", "coverStatus")
+        self.cover_status = plain_label(
+            "Create a cover letter after checking the resume.", "coverStatus"
+        )
         footer.addWidget(self.cover_status, 3, 0, 1, 3)
         self.workspace_timer = QTimer(self)
         self.workspace_timer.setInterval(400)
@@ -257,7 +322,13 @@ class MainWindow(QMainWindow):
             self._fit_workspace()
 
     def _fit_workspace(self):
-        mode = "compact" if self.width() <= 720 else "portrait" if self.width() <= 1100 else "wide"
+        mode = (
+            "compact"
+            if self.width() <= 720
+            else "portrait"
+            if self.width() <= 1100
+            else "wide"
+        )
         if mode == self.layout_mode:
             return
         self.layout_mode = mode
@@ -269,20 +340,22 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.brand, 0, 0)
         if mode == "wide":
             grid.setColumnStretch(0, 1)
-            grid.addWidget(self.account, 0, 1)
-            for index, control in enumerate(self.header_controls, 2):
-                grid.addWidget(control, 0, index)
+            grid.addWidget(self.account, 0, 1, 1, 2, Qt.AlignmentFlag.AlignRight)
+            for index, control in enumerate(self.header_controls):
+                grid.addWidget(control, 1 + index // 3, index % 3)
         elif mode == "portrait":
             grid.addWidget(self.account, 0, 1, 1, 3, Qt.AlignmentFlag.AlignRight)
             for index, control in enumerate(self.header_controls):
-                grid.setColumnStretch(index, 1)
-                grid.addWidget(control, 1, index)
+                grid.setColumnStretch(index % 3, 1)
+                grid.addWidget(control, 1 + index // 3, index % 3)
         else:
             grid.addWidget(self.account, 0, 1, Qt.AlignmentFlag.AlignRight)
             for index, control in enumerate(self.header_controls):
                 grid.setColumnStretch(index % 2, 1)
                 grid.addWidget(control, 1 + index // 2, index % 2)
-        orientation = Qt.Orientation.Horizontal if mode == "wide" else Qt.Orientation.Vertical
+        orientation = (
+            Qt.Orientation.Horizontal if mode == "wide" else Qt.Orientation.Vertical
+        )
         if self.splitter.orientation() != orientation:
             self.splitter.setOrientation(orientation)
             self.splitter.setSizes([430, 770] if mode == "wide" else [440, 770])
@@ -305,12 +378,20 @@ class MainWindow(QMainWindow):
         field(intake, "Position", self.title_input)
         self.availability_input = QLineEdit()
         self.availability_input.setObjectName("applicantAvailability")
-        self.availability_input.setPlaceholderText("Optional confirmed availability; leave blank to omit")
-        field(intake, "Availability preference (optional)", self.availability_input)
-        self.job = paragraph("jobDescription", "Paste the title, responsibilities, and qualifications.", 110)
+        self.availability_input.setPlaceholderText(
+            "Optional confirmed availability; leave blank to omit"
+        )
+        self.availability_input.hide()
+        self.job = paragraph(
+            "jobDescription",
+            "Paste the title, responsibilities, and qualifications.",
+            110,
+        )
         field(intake, "Job description", self.job)
         intake.setStretch(intake.indexOf(self.job), 1)
-        self.analyze_button = button("Analyze job description", "analyzeButton", self.analyze_posting)
+        self.analyze_button = button(
+            "Analyze job description", "analyzeButton", self.analyze_posting
+        )
         intake.addWidget(self.analyze_button)
         self.steps.addWidget(tab_page(intake))
 
@@ -318,10 +399,14 @@ class MainWindow(QMainWindow):
         box.setContentsMargins(16, 14, 16, 14)
         title = QHBoxLayout()
         title.addWidget(plain_label("Review priorities", "sectionTitle"), 1)
-        self.back_button = button("Edit posting", "backToPosting", lambda: self.steps.setCurrentIndex(0))
+        self.back_button = button(
+            "Edit posting", "backToPosting", lambda: self.steps.setCurrentIndex(0)
+        )
         title.addWidget(self.back_button)
         box.addLayout(title)
-        self.keywords = paragraph("keywords", "Add one priority per line, highest first.", 78)
+        self.keywords = paragraph(
+            "keywords", "Add one priority per line, highest first.", 78
+        )
         field(box, "Priority keywords · highest first", self.keywords)
         box.setStretch(box.indexOf(self.keywords), 3)
         self.brief = paragraph("editRequest", "Add any instructions for this job.", 46)
@@ -341,7 +426,9 @@ class MainWindow(QMainWindow):
         box.addWidget(self.model_label)
         self.build_button = button("Build resume", "buildButton", self.build_resume)
         box.addWidget(self.build_button)
-        self.build_documents_button = button("Build resume + cover letter…", "buildDocuments", self.build_documents)
+        self.build_documents_button = button(
+            "Build resume + cover letter…", "buildDocuments", self.build_documents
+        )
         box.addWidget(self.build_documents_button)
         self.steps.addWidget(tab_page(box))
         return self.steps
@@ -350,14 +437,28 @@ class MainWindow(QMainWindow):
         box = QVBoxLayout()
         box.setContentsMargins(16, 14, 16, 14)
         box.addWidget(plain_label("Verified experience", "sectionTitle"))
-        box.addWidget(plain_label("Add work you can confirm for a specific job. The engine can use these facts in a tailored resume.", "hint"))
+        box.addWidget(
+            plain_label(
+                "Add work you can confirm for a specific job. The engine can use these facts in a tailored resume.",
+                "hint",
+            )
+        )
         self.facts = QListWidget()
         self.facts.setObjectName("factList")
         self.facts.setWordWrap(True)
         box.addWidget(self.facts, 1)
-        self.remove_fact_button = button("Remove selected fact", "removeFact", self.remove_fact)
-        self.facts.currentRowChanged.connect(lambda index: self.remove_fact_button.setEnabled(index >= 0))
-        box.addLayout(row(button("Add verified fact…", "addFact", self.new_fact), self.remove_fact_button))
+        self.remove_fact_button = button(
+            "Remove selected fact", "removeFact", self.remove_fact
+        )
+        self.facts.currentRowChanged.connect(
+            lambda index: self.remove_fact_button.setEnabled(index >= 0)
+        )
+        box.addLayout(
+            row(
+                button("Add verified fact…", "addFact", self.new_fact),
+                self.remove_fact_button,
+            )
+        )
         box.addWidget(button("Edit source profile…", "editProfile", self.edit_source))
         return tab_page(box)
 
@@ -365,7 +466,12 @@ class MainWindow(QMainWindow):
         box = QVBoxLayout()
         box.setContentsMargins(16, 14, 16, 14)
         box.addWidget(plain_label("Brainstorm bullet ideas", "sectionTitle"))
-        box.addWidget(plain_label("These examples use invented details and numbers. Revise an idea to match your work before adding it to your resume.", "hint"))
+        box.addWidget(
+            plain_label(
+                "These examples use invented details and numbers. Revise an idea to match your work before adding it to your resume.",
+                "hint",
+            )
+        )
         self.idea_role = QComboBox()
         self.idea_role.setObjectName("ideaRole")
         self.idea_role.currentIndexChanged.connect(self._show_ideas)
@@ -375,13 +481,19 @@ class MainWindow(QMainWindow):
         self.idea_topic.setMaxLength(300)
         self.idea_topic.setPlaceholderText("For example, speeding up releases")
         field(box, "Topic (optional)", self.idea_topic)
-        box.addWidget(button("Generate three ideas", "generateIdeas", self.generate_ideas))
+        box.addWidget(
+            button("Generate three ideas", "generateIdeas", self.generate_ideas)
+        )
         self.idea_list = QListWidget()
         self.idea_list.setObjectName("ideaList")
         self.idea_list.setWordWrap(True)
         box.addWidget(self.idea_list, 1)
-        self.use_idea = button("Edit and confirm selected idea…", "useIdea", self.promote_idea)
-        self.idea_list.currentRowChanged.connect(lambda index: self.use_idea.setEnabled(index >= 0))
+        self.use_idea = button(
+            "Edit and confirm selected idea…", "useIdea", self.promote_idea
+        )
+        self.idea_list.currentRowChanged.connect(
+            lambda index: self.use_idea.setEnabled(index >= 0)
+        )
         self.use_idea.setEnabled(False)
         box.addWidget(self.use_idea)
         return tab_page(box)
@@ -414,38 +526,65 @@ class MainWindow(QMainWindow):
         self._show_profile()
         self._reset_analysis()
         self._input_changed()
-        self.status.setText("Source updated. Analyze the posting to compare it with this profile.")
+        self.status.setText(
+            "Source updated. Analyze the posting to compare it with this profile."
+        )
 
     def _show_settings(self):
-        mode = ("verified" if self.settings.wording_policy == "verified" else
-                "inspiration" if self.settings.draft_mode == "inspiration" else "rewrite")
-        self.workflow.setCurrentIndex(self.workflow.findData(self.settings.workflow_mode))
+        mode = (
+            "verified"
+            if self.settings.wording_policy == "verified"
+            else "inspiration"
+            if self.settings.draft_mode == "inspiration"
+            else "rewrite"
+        )
+        self.workflow.setCurrentIndex(
+            self.workflow.findData(self.settings.workflow_mode)
+        )
         self.policy.setCurrentIndex(self.policy.findData(mode))
         self.policy.setEnabled(True)
-        self.policy.model().item(self.policy.findData("inspiration")).setEnabled(self.settings.workflow_mode != "quick-part-time")
-        self.policy.setItemText(self.policy.findData("rewrite"),
-                                "Use source experience" if self.settings.provider == "none"
-                                else "Rewrite using my experience")
-        self.model_label.setText("Offline · no model connected" if self.settings.provider == "none"
-                                 else f"Writing model: {self.settings.model or self.settings.provider}")
+        self.policy.model().item(self.policy.findData("inspiration")).setEnabled(
+            self.settings.workflow_mode != "quick-part-time"
+        )
+        self.policy.setItemText(
+            self.policy.findData("rewrite"),
+            "Use source experience"
+            if self.settings.provider == "none"
+            else "Rewrite using my experience",
+        )
+        self.model_label.setText(
+            "Offline · no model connected"
+            if self.settings.provider == "none"
+            else f"Writing model: {self.settings.model or self.settings.provider}"
+        )
 
     def _workflow_changed(self, *_):
         quick = self.workflow.currentData() == "quick-part-time"
         if quick:
             self.policy.setCurrentIndex(self.policy.findData("rewrite"))
         self.policy.setEnabled(True)
-        self.policy.model().item(self.policy.findData("inspiration")).setEnabled(not quick)
-        self.settings = self.settings.model_copy(update={"workflow_mode": self.workflow.currentData()})
+        self.policy.model().item(self.policy.findData("inspiration")).setEnabled(
+            not quick
+        )
+        self.settings = self.settings.model_copy(
+            update={"workflow_mode": self.workflow.currentData()}
+        )
         self._reset_analysis()
         self._input_changed()
-        self.status.setText("Quick mode uses verified source experience. Unsupported experience stays out of the PDF." if quick else "Standard professional workflow selected.")
+        self.status.setText(
+            "Quick mode uses verified source experience. Unsupported experience stays out of the PDF."
+            if quick
+            else "Standard professional workflow selected."
+        )
 
     def _show_mode(self, *_):
-        self.mode_hint.setText({
-            "inspiration": "New bullets can contain invented experience and numbers. You can edit them after building.",
-            "rewrite": "Tailor the resume using accomplishments from your source profile.",
-            "verified": "Choose from statements you have already verified.",
-        }[self.policy.currentData()])
+        self.mode_hint.setText(
+            {
+                "inspiration": "New bullets can contain invented experience and numbers. You can edit them after building.",
+                "rewrite": "Tailor the resume using accomplishments from your source profile.",
+                "verified": "Choose from statements you have already verified.",
+            }[self.policy.currentData()]
+        )
 
     def _reset_analysis(self):
         self._analyzed_job = None
@@ -456,7 +595,11 @@ class MainWindow(QMainWindow):
         self.right.setCurrentIndex(0)
 
     def _show_analyze_button(self):
-        self.analyze_button.setText("Analyze job description" if self.job.toPlainText().strip() else "Continue without a posting")
+        self.analyze_button.setText(
+            "Analyze job description"
+            if self.job.toPlainText().strip()
+            else "Continue without a posting"
+        )
 
     def _posting_changed(self):
         self._show_analyze_button()
@@ -476,23 +619,45 @@ class MainWindow(QMainWindow):
             self.right.setCurrentWidget(self.analysis_notes)
             return
         from .workflow_support import posting_identity
+
         company, title = posting_identity(job)
-        if self._identity_posting is not None and self._identity_posting != job:
-            self.company_input.clear()
-            self.title_input.clear()
+        previous = self._workspace_metadata.get("inferred_identity", {})
+        if self._identity_posting and self._identity_posting != job:
+            if self.company_input.text().strip() == previous.get("company"):
+                self.company_input.clear()
+            if self.title_input.text().strip() == previous.get("title"):
+                self.title_input.clear()
+        inferred = {}
+        if company and not self.company_input.text().strip():
+            self.company_input.setText(company)
+            inferred["company"] = company
+        if title and not self.title_input.text().strip():
+            self.title_input.setText(title)
+            inferred["title"] = title
+        self._workspace_metadata["inferred_identity"] = inferred
         self._identity_posting = job
         if not self.company_input.text().strip():
             self.company_input.setText(company)
         if not self.title_input.text().strip():
             self.title_input.setText(title)
-        self.job_company, self.job_title = self.company_input.text().strip(), self.title_input.text().strip()
+        self.job_company, self.job_title = (
+            self.company_input.text().strip(),
+            self.title_input.text().strip(),
+        )
         profile = self.profile.model_copy(deep=True)
         existing = self._keywords()
         from .job_analysis import analyze_posting
+
         settings = self._current_settings()
-        self._start("Reading job requirements…",
-                    lambda progress: analyze_posting(profile, job, existing, settings) if job or existing else [],
-                    lambda findings: self._finish_analysis(job, findings, existing))
+        self._start(
+            "Reading job requirements…",
+            lambda progress: (
+                analyze_posting(profile, job, existing, settings)
+                if job or existing
+                else []
+            ),
+            lambda findings: self._finish_analysis(job, findings, existing),
+        )
 
     def _finish_analysis(self, job, findings, existing):
         self._analyzed_job = job
@@ -501,9 +666,12 @@ class MainWindow(QMainWindow):
         # Credentials stay visible in the analysis, but a degree or eligibility
         # requirement is not an experience-writing target. Preserve anything the
         # user already entered while keeping automatic suggestions actionable.
-        suggested = [item["term"] for item in findings
-                     if item.get("kind") not in {"credential", "eligibility", "excluded"}
-                     and item.get("resume_priority", True)][:7]
+        suggested = [
+            item["term"]
+            for item in findings
+            if item.get("kind") not in {"credential", "eligibility", "excluded"}
+            and item.get("resume_priority", True)
+        ][:7]
         terms = list(dict.fromkeys([*existing, *suggested]))
         self.keywords.setPlainText("\n".join(terms))
         if terms and not self.brief.toPlainText().strip():
@@ -518,13 +686,27 @@ class MainWindow(QMainWindow):
 
     def _show_analysis(self):
         if not self._analysis:
-            self.analysis_notes.setPlainText("No requirements identified. You can enter your own priorities.")
+            self.analysis_notes.setPlainText(
+                "No requirements identified. You can enter your own priorities."
+            )
             return
-        evidence_names = {"exact": "Exact source match", "related": "Related source evidence", "missing": "Missing from source", "transferable": "Transferable experience", "confirmation": "Applicant confirmation required", "eligibility": "Eligibility requirement", "excluded": "Not resume content"}
+        evidence_names = {
+            "exact": "Exact source match",
+            "related": "Related source evidence",
+            "missing": "Missing from source",
+            "transferable": "Transferable experience",
+            "confirmation": "Applicant confirmation required",
+            "eligibility": "Eligibility requirement",
+            "excluded": "Not resume content",
+        }
         lines = []
         sources = self.profile.evidence()
         for index, item in enumerate(self._analysis, 1):
-            category = "   ·   Education/eligibility requirement" if item.get("kind") == "credential" else ""
+            category = (
+                "   ·   Education/eligibility requirement"
+                if item.get("kind") == "credential"
+                else ""
+            )
             label = evidence_names.get(item["evidence"], item["evidence"])
             if item.get("category") in {"physical", "schedule", "location"}:
                 label = "Eligibility requirement · confirm separately"
@@ -540,18 +722,30 @@ class MainWindow(QMainWindow):
             if item.get("rationale"):
                 lines.append(item["rationale"])
             if item.get("posting_quote"):
-                lines.append(f'From the posting: “{item["posting_quote"]}”')
+                lines.append(f"From the posting: “{item['posting_quote']}”")
             if item.get("exact_skills"):
                 lines.append("Skills: " + ", ".join(item["exact_skills"]))
             if item.get("related_skills"):
                 lines.append("Related skills: " + ", ".join(item["related_skills"]))
             if item.get("role_matches"):
-                lines.append("Relevant employment titles (tenure not verified): " + "; ".join(item["role_matches"]))
+                lines.append(
+                    "Relevant employment titles (tenure not verified): "
+                    + "; ".join(item["role_matches"])
+                )
             if item.get("exact_education"):
-                lines.append("Education/certifications: " + ", ".join(item["exact_education"]))
-            excerpt = next((sources[key].text for key in item.get("evidence_ids", []) if key in sources), None)
+                lines.append(
+                    "Education/certifications: " + ", ".join(item["exact_education"])
+                )
+            excerpt = next(
+                (
+                    sources[key].text
+                    for key in item.get("evidence_ids", [])
+                    if key in sources
+                ),
+                None,
+            )
             if excerpt:
-                lines.append(f'From your resume: “{excerpt}”')
+                lines.append(f"From your resume: “{excerpt}”")
             lines.append("")
         self.analysis_notes.setPlainText("\n".join(lines).strip())
 
@@ -568,7 +762,9 @@ class MainWindow(QMainWindow):
         self._show_profile()
         self._reset_analysis()
         self._input_changed()
-        self.status.setText("Experience updated. Analyze the posting against the updated profile.")
+        self.status.setText(
+            "Experience updated. Analyze the posting against the updated profile."
+        )
 
     def _scratch_changed(self, *_):
         self._dirty = True
@@ -590,26 +786,55 @@ class MainWindow(QMainWindow):
         if hasattr(self, "cover_status"):
             self._refresh_cover_status()
 
+    def _metadata_changed(self, *_):
+        self._dirty = True
+        self.job_company = self.company_input.text().strip()
+        self.job_title = self.title_input.text().strip()
+        if hasattr(self, "cover_status"):
+            self._refresh_cover_status()
+
     def _current_settings(self):
         mode = self.policy.currentData()
         if self.workflow.currentData() == "quick-part-time" and mode == "inspiration":
             mode = "rewrite"
-        return self.settings.model_copy(update={"workflow_mode": self.workflow.currentData(), "wording_policy": "verified" if mode == "verified" else "rewrite",
-                                                "draft_mode": "inspiration" if mode == "inspiration" else "grounded"})
+        return self.settings.model_copy(
+            update={
+                "workflow_mode": self.workflow.currentData(),
+                "wording_policy": "verified" if mode == "verified" else "rewrite",
+                "draft_mode": "inspiration" if mode == "inspiration" else "grounded",
+            }
+        )
 
     def _keywords(self):
-        return list(dict.fromkeys(part.strip() for part in re.split(r"[,;\n]", self.keywords.toPlainText()) if part.strip()))
+        return list(
+            dict.fromkeys(
+                part.strip()
+                for part in re.split(r"[,;\n]", self.keywords.toPlainText())
+                if part.strip()
+            )
+        )
 
     def _snapshot(self):
-        return {**self._workspace_metadata, "result_signature": self._result_signature,
-                "applicant_preferences": {"availability": self.availability_input.text().strip()},
-                "version": 2, "analyzed": self._analyzed_job is not None,
-                "last_run": self.run_dir.name if self.result and self.run_dir else None,
-                "profile": self.profile.model_dump(),
-                "settings": self._current_settings().model_dump(), "job_description": self.job.toPlainText(),
-                "edit_request": self.brief.toPlainText(), "keywords": self.keywords.toPlainText(),
-                "ideas": self.ideas, "idea_role": self.idea_role.currentData(), "idea_topic": self.idea_topic.text(),
-                "job_company": self.company_input.text().strip(), "job_title": self.title_input.text().strip()}
+        return {
+            **self._workspace_metadata,
+            "result_signature": self._result_signature,
+            "applicant_preferences": {
+                "availability": self.availability_input.text().strip()
+            },
+            "version": 2,
+            "analyzed": self._analyzed_job is not None,
+            "last_run": self.run_dir.name if self.result and self.run_dir else None,
+            "profile": self.profile.model_dump(),
+            "settings": self._current_settings().model_dump(),
+            "job_description": self.job.toPlainText(),
+            "edit_request": self.brief.toPlainText(),
+            "keywords": self.keywords.toPlainText(),
+            "ideas": self.ideas,
+            "idea_role": self.idea_role.currentData(),
+            "idea_topic": self.idea_topic.text(),
+            "job_company": self.company_input.text().strip(),
+            "job_title": self.title_input.text().strip(),
+        }
 
     def _restore(self):
         try:
@@ -623,17 +848,34 @@ class MainWindow(QMainWindow):
             roles = {role.id for role in profile.roles}
             # Only accept saved scratch text, never treat an idea as role evidence.
             from .ideas import Idea
-            restored = {key: [Idea.model_validate(i).model_dump() for i in batch[:24]]
-                        for key, batch in draft.get("ideas", {}).items() if key in roles}
+
+            restored = {
+                key: [Idea.model_validate(i).model_dump() for i in batch[:24]]
+                for key, batch in draft.get("ideas", {}).items()
+                if key in roles
+            }
             self.profile, self.settings, self.ideas = profile, settings, restored
-            self._workspace_metadata = {key: draft[key] for key in ("profile_sync", "migrations", "applicant_preferences", "workspace_revision", "cover_letter") if key in draft}
+            from .profile_sync import METADATA_KEYS
+
+            self._workspace_metadata = {
+                key: draft[key] for key in METADATA_KEYS if key in draft
+            }
             self._result_signature = draft.get("result_signature")
             self.job_company = str(draft.get("job_company") or "")
             self.job_title = str(draft.get("job_title") or "")
             self.company_input.setText(self.job_company)
             self.title_input.setText(self.job_title)
-            self.availability_input.setText(draft.get("applicant_preferences", {}).get("availability", ""))
-            self.workflow.setCurrentIndex(self.workflow.findData(settings.workflow_mode))
+            from .profile_tools import global_preferences
+
+            preferences = (
+                global_preferences(self)
+                if draft.get("profile_sync")
+                else draft.get("applicant_preferences", {})
+            )
+            self.availability_input.setText(preferences.get("availability", ""))
+            self.workflow.setCurrentIndex(
+                self.workflow.findData(settings.workflow_mode)
+            )
             self._show_profile()
             self.job.setPlainText(draft.get("job_description", ""))
             self._identity_posting = self.job.toPlainText().strip()
@@ -648,26 +890,41 @@ class MainWindow(QMainWindow):
                 self._analyzed_job = self.job.toPlainText().strip()
                 if settings.workflow_mode == "quick-part-time":
                     from .quick_analysis import analyze_quick
+
                     self._analysis = analyze_quick(profile, self._analyzed_job)
                 else:
-                    self._analysis = analyze_job(profile, self._analyzed_job) if self._analyzed_job else []
+                    self._analysis = (
+                        analyze_job(profile, self._analyzed_job)
+                        if self._analyzed_job
+                        else []
+                    )
                 self._show_analysis()
                 self.steps.setCurrentIndex(1)
             self._show_settings()
-            from .workflow_support import input_signature
+            from .workflow_support import input_signature, resume_signature_matches
+
             last_run = draft.get("last_run") or ""
-            if last_run and self._result_signature != input_signature(draft):
+            if last_run and not resume_signature_matches(self._result_signature, draft):
                 last_run = ""
-                self.status.setText("Saved inputs or engine changed. Rebuild to check current documents.")
+                self.status.setText(
+                    "Saved inputs or engine changed. Rebuild to check current documents."
+                )
             if re.fullmatch(r"[0-9a-f]{32}", last_run):
                 folder = self.data_dir / "runs" / last_run
-                if (folder / "result.json").is_file() and (folder / "preview.pdf").is_file():
-                    result = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+                if (folder / "result.json").is_file() and (
+                    folder / "preview.pdf"
+                ).is_file():
+                    result = json.loads(
+                        (folder / "result.json").read_text(encoding="utf-8")
+                    )
                     self.render_result(result, folder)
                     self._result_signature = input_signature(self._snapshot())
             sync = self._workspace_metadata.get("profile_sync") or {}
             if sync.get("status") == "conflict":
-                self.status.setText(sync.get("notice") or "The source profile changed. Local edits were kept; review the source before exporting.")
+                self.status.setText(
+                    sync.get("notice")
+                    or "The source profile changed. Local edits were kept; review the source before exporting."
+                )
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             self.status.setText(f"Could not restore the saved workspace: {exc}")
 
@@ -675,10 +932,11 @@ class MainWindow(QMainWindow):
         try:
             snapshot = self._snapshot()
             save_draft(self.data_dir, snapshot)
-            self._workspace_metadata["workspace_revision"] = snapshot.get("workspace_revision")
+            self._workspace_metadata["workspace_revision"] = snapshot.get(
+                "workspace_revision"
+            )
         except (OSError, ValueError) as exc:
-            self.result = self.run_dir = None
-            self.export_button.setEnabled(False)
+            self.export_button.setEnabled(bool(self._can_export()))
             self.cover_button.setEnabled(False)
             self._combine_documents = False
             self.status.setText(f"Could not save the workspace: {exc}")
@@ -712,14 +970,18 @@ class MainWindow(QMainWindow):
         if self.worker is not None or QApplication.activeModalWidget() is not None:
             self._pending_workspace = target
             self.workspace_timer.start()
-            self.status.setText("The next JobPilot role will open when the current task finishes.")
+            self.status.setText(
+                "The next JobPilot role will open when the current task finishes."
+            )
             return True
         if self._dirty and not self.save_workspace():
             return False
 
         self.data_dir = target
         self.profile = Profile.model_validate_json(
-            (Path(__file__).with_name("data") / "abu.profile.json").read_text(encoding="utf-8")
+            (Path(__file__).with_name("data") / "abu.profile.json").read_text(
+                encoding="utf-8"
+            )
         )
         self.settings = default_settings()
         self.job_company = self.job_title = self.job_posting_url = ""
@@ -732,11 +994,30 @@ class MainWindow(QMainWindow):
         self._analysis = []
         self.result = self.run_dir = None
         self._reviewed_plan = False
-        widgets = (self.job, self.brief, self.keywords, self.idea_topic, self.policy, self.workflow, self.company_input, self.title_input, self.availability_input)
+        widgets = (
+            self.job,
+            self.brief,
+            self.keywords,
+            self.idea_topic,
+            self.policy,
+            self.workflow,
+            self.company_input,
+            self.title_input,
+            self.availability_input,
+        )
         blocked = [widget.blockSignals(True) for widget in widgets]
         try:
-            for widget in (self.job, self.brief, self.keywords, self.idea_topic,
-                           self.analysis_notes, self.review_notes, self.company_input, self.title_input, self.availability_input):
+            for widget in (
+                self.job,
+                self.brief,
+                self.keywords,
+                self.idea_topic,
+                self.analysis_notes,
+                self.review_notes,
+                self.company_input,
+                self.title_input,
+                self.availability_input,
+            ):
                 widget.clear()
             self.steps.setCurrentIndex(0)
             self.left.setCurrentIndex(0)
@@ -757,12 +1038,17 @@ class MainWindow(QMainWindow):
         self._refresh_cover_status()
         self.setWindowTitle(
             f"ResumeForge — {self.job_title} at {self.job_company}"
-            if self.job_title and self.job_company else "ResumeForge"
+            if self.job_title and self.job_company
+            else "ResumeForge"
         )
         self.showNormal()
         self.raise_()
         self.activateWindow()
-        if not (self.status.text().startswith("Could not restore") or (self._workspace_metadata.get("profile_sync") or {}).get("status") == "conflict"):
+        if not (
+            self.status.text().startswith("Could not restore")
+            or (self._workspace_metadata.get("profile_sync") or {}).get("status")
+            == "conflict"
+        ):
             self.status.setText(f"Opened {self.job_title} at {self.job_company}.")
         return True
 
@@ -770,24 +1056,55 @@ class MainWindow(QMainWindow):
         if self.worker is not None:
             return
         self._on_success = success
+        self._cancel_requested.clear()
         self._set_busy(True)
         self._progress(message)
         signals = self.signals
 
+        def progress(message):
+            if self._cancel_requested.is_set():
+                raise RuntimeError(
+                    "Operation cancelled. Previous checked PDFs remain in Saved documents."
+                )
+            signals.progress.emit(message)
+
         def execute():
             try:
-                output = work(signals.progress.emit)
+                output = work(progress)
+                if self._cancel_requested.is_set():
+                    raise RuntimeError(
+                        "Operation cancelled. Previous checked PDFs remain in Saved documents."
+                    )
             except Exception as exc:
                 signals.failed.emit(str(exc))
             else:
                 signals.done.emit(output)
 
-        self.worker = threading.Thread(target=execute, name="ResumeForge task", daemon=True)
+        self.worker = threading.Thread(
+            target=execute, name="ResumeForge task", daemon=True
+        )
         self.worker.start()
 
+    def cancel_operation(self):
+        self._cancel_requested.set()
+        self.cancel_button.setEnabled(False)
+        self.status.setText(
+            "Cancelling after the current step finishes. Saved documents are kept."
+        )
+
     def _set_busy(self, busy):
-        for widget in (self.left, self.import_button, self.settings_button,
-                       self.save_button, self.review_button, self.edit_bullets_button):
+        self.cancel_button.setVisible(busy)
+        self.cancel_button.setEnabled(busy)
+        self.applicant_button.setEnabled(not busy)
+        self.update_button.setEnabled(not busy and not self._updating)
+        for widget in (
+            self.left,
+            self.import_button,
+            self.settings_button,
+            self.save_button,
+            self.review_button,
+            self.edit_bullets_button,
+        ):
             widget.setEnabled(not busy)
         self.progress.setVisible(busy)
         self.export_button.setEnabled(not busy and self._can_export())
@@ -797,7 +1114,11 @@ class MainWindow(QMainWindow):
         if self.result is None or self.run_dir is None:
             return False
         report = self.result["report"]
-        return self.result["status"] == "ready" and report.get("geometry_passed") and report.get("quality_review", {}).get("passed")
+        return (
+            self.result["status"] == "ready"
+            and report.get("geometry_passed")
+            and report.get("quality_review", {}).get("passed")
+        )
 
     @Slot(str)
     def _progress(self, message):
@@ -828,7 +1149,10 @@ class MainWindow(QMainWindow):
         self.build_resume()
 
     def build_resume(self):
-        if self._analyzed_job != self.job.toPlainText().strip() or self.steps.currentIndex() != 1:
+        if (
+            self._analyzed_job != self.job.toPlainText().strip()
+            or self.steps.currentIndex() != 1
+        ):
             self.analyze_posting()
             return
         self._build()
@@ -843,22 +1167,32 @@ class MainWindow(QMainWindow):
                 confirmed = {"confirmed:" + p.id for p in plan.proposed_claims}
                 profile.facts = [f for f in profile.facts if f.id not in confirmed]
                 plan = plan.model_copy(deep=True)
-                plan.candidates = [c for c in plan.candidates if not set(c.evidence_ids) & confirmed]
+                plan.candidates = [
+                    c for c in plan.candidates if not set(c.evidence_ids) & confirmed
+                ]
             brief = self.brief.toPlainText().strip()
-            request = RunRequest(profile=profile, settings=self._current_settings(),
-                                 job_description=self.job.toPlainText(), edit_request="" if brief == DEFAULT_BRIEF else brief,
-                                 reviewed_priorities=self._keywords(), plan=plan, confirmed_claim_ids=confirmations or [],
-                                 draft_edits=draft_edits or {})
+            request = RunRequest(
+                profile=profile,
+                settings=self._current_settings(),
+                job_description=self.job.toPlainText(),
+                edit_request="" if brief == DEFAULT_BRIEF else brief,
+                reviewed_priorities=self._keywords(),
+                plan=plan,
+                confirmed_claim_ids=confirmations or [],
+                draft_edits=draft_edits or {},
+            )
         except ValueError as exc:
             self.status.setText(str(exc))
             return
         from .workflow_support import input_signature
+
         signature = input_signature(self._snapshot())
         self.result = None
         self.run_dir = None
         self.export_button.setEnabled(False)
         self.cover_button.setEnabled(False)
         folder = self.data_dir / "runs" / uuid4().hex
+
         def finished(result):
             self._reviewed_plan = plan is not None
             self._result_signature = signature
@@ -871,13 +1205,20 @@ class MainWindow(QMainWindow):
                 if self._can_export():
                     self.create_cover_letter()
 
-        self._start("Building the resume…", lambda progress: run(request, folder, progress), finished)
+        self._start(
+            "Building the resume…",
+            lambda progress: run(request, folder, progress),
+            finished,
+        )
 
     def render_result(self, result, run_dir):
         self.result = result
         self.run_dir = Path(run_dir)
         returned = Profile.model_validate(result["profile"])
-        if self._current_settings().workflow_mode != "quick-part-time" and self.profile != returned:
+        if (
+            self._current_settings().workflow_mode != "quick-part-time"
+            and self.profile != returned
+        ):
             self.profile = returned
             self._dirty = True
             self._show_profile()
@@ -885,21 +1226,43 @@ class MainWindow(QMainWindow):
         self.review_notes.setPlainText(self._format_review(report))
         bullets = report.get("inspiration_bullets", [])
         self.edit_bullets_button.setVisible(bool(bullets))
-        self.review_button.setVisible(report.get("draft_mode") != "inspiration" and bool(result.get("plan", {}).get("proposed_claims")))
+        self.review_button.setVisible(
+            report.get("draft_mode") != "inspiration"
+            and bool(result.get("plan", {}).get("proposed_claims"))
+        )
         self._dirty = True
         self.export_button.setEnabled(bool(self._can_export()))
         self.cover_button.setEnabled(bool(self._can_export()))
-        labels = {"ready": "Checks passed. Review the PDF before submitting.",
-                  "needs_content": "Automatic page-fill refinement could not reach the fixed one-page target. See the checks.",
-                  "needs_review": "Content needs review. See Changes and checks."}
+        if result.get("status") == "ready":
+            from .document_history import remember_resume
+
+            try:
+                remember_resume(self.run_dir, self._snapshot())
+            except (OSError, ValueError, KeyError) as exc:
+                self.status.setText(
+                    f"The checked PDF is in {self.run_dir}. Could not index it: {exc}"
+                )
+        labels = {
+            "ready": "Checks passed. Review the PDF before submitting.",
+            "needs_content": "Automatic page-fill refinement could not reach the fixed one-page target. See the checks.",
+            "needs_review": "Content needs review. See Changes and checks.",
+        }
         status = labels.get(result["status"], "Review the checks.")
-        generated = f"   •   {len(bullets)} generated example bullet{'s' if len(bullets) != 1 else ''}" if bullets else ""
-        self.status.setText(f"{status}{generated}   •   {report.get('ink_bottom_gap_pt', 0):.1f} pt above bottom margin")
+        generated = (
+            f"   •   {len(bullets)} generated example bullet{'s' if len(bullets) != 1 else ''}"
+            if bullets
+            else ""
+        )
+        self.status.setText(
+            f"{status}{generated}   •   {report.get('ink_bottom_gap_pt', 0):.1f} pt above bottom margin"
+        )
         try:
             self.preview.show_pdf(self.run_dir / "preview.pdf")
         except Exception as exc:
             self.right.setTabText(0, "Source resume")
-            self.status.setText(f"{status} The PDF preview could not be displayed: {exc}")
+            self.status.setText(
+                f"{status} The PDF preview could not be displayed: {exc}"
+            )
         else:
             self.right.setTabText(0, "PDF preview")
             self.right.setCurrentIndex(0)
@@ -908,11 +1271,27 @@ class MainWindow(QMainWindow):
     def _format_review(report):
         coverage = report.get("keyword_coverage", {})
         content = report.get("quality_review", {})
-        lines = ["Page checks", f"{report['pages']} page(s) · {report['ink_bottom_gap_pt']:.2f} pt above the bottom margin",
-                 "Geometry passed" if report["geometry_passed"] else "Page fit needs revision",
-                 "Content checks passed" if content.get("passed") else "Content checks need review"]
+        lines = [
+            "Page checks",
+            f"{report['pages']} page(s) · {report['ink_bottom_gap_pt']:.2f} pt above the bottom margin",
+            "Geometry passed"
+            if report["geometry_passed"]
+            else "Page fit needs revision",
+            "Content checks passed"
+            if content.get("passed")
+            else "Content checks need review",
+        ]
+        timing = report.get("generation_timing") or {}
+        if timing:
+            lines.append(f"Generation time: {timing['total_seconds']:.1f} seconds")
+            for stage in timing.get("stages", []):
+                if stage.get("seconds", 0) >= 1:
+                    lines.append(f"  {stage['stage']}: {stage['seconds']:.1f} seconds")
         for heading, values in (
-            ("Issues", list(report.get("issues", [])) + list(content.get("issues", []))),
+            (
+                "Issues",
+                list(report.get("issues", [])) + list(content.get("issues", [])),
+            ),
             ("Suggestions", content.get("suggestions", [])),
             ("Exact matches in the PDF", coverage.get("matched", [])),
             ("Related evidence in the PDF", coverage.get("related", [])),
@@ -922,17 +1301,29 @@ class MainWindow(QMainWindow):
             if values:
                 lines.extend(["", heading, *[f"• {value}" for value in values]])
         for change in report.get("changes", []):
-            lines += ["", change.get("reason", "Changed bullet"),
-                      "Before: " + (change.get("before") or "(new statement)"),
-                      "After: " + (change.get("after") or "(omitted)")]
+            lines += [
+                "",
+                change.get("reason", "Changed bullet"),
+                "Before: " + (change.get("before") or "(new statement)"),
+                "After: " + (change.get("after") or "(omitted)"),
+            ]
         return "\n".join(lines)
 
     def export_pdf(self):
         if not self._can_export() or self.worker is not None:
             return
-        company, title = self.company_input.text().strip(), self.title_input.text().strip()
-        default = str(role_folder(company, title) / "Alnajjar_Resume.pdf") if company and title else "Alnajjar_Resume.pdf"
-        path, _ = QFileDialog.getSaveFileName(self, "Save checked resume", default, "PDF (*.pdf)")
+        company, title = (
+            self.company_input.text().strip(),
+            self.title_input.text().strip(),
+        )
+        default = (
+            str(role_folder(company, title) / "Alnajjar_Resume.pdf")
+            if company and title
+            else "Alnajjar_Resume.pdf"
+        )
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save checked resume", default, "PDF (*.pdf)"
+        )
         if not path:
             return
         destination = Path(path)
@@ -948,12 +1339,22 @@ class MainWindow(QMainWindow):
     def _refresh_cover_status(self):
         record = self._workspace_metadata.get("cover_letter")
         if not record:
-            self.cover_status.setText("Create a cover letter after checking the resume.")
+            self.cover_status.setText(
+                "Create a cover letter after checking the resume."
+            )
             return
-        from .workflow_support import input_signature, checked_cover
-        current = self._can_export() and checked_cover(record, input_signature(self._snapshot()), self.result["report"].get("pdf_sha256"))
-        self.cover_status.setText("Cover letter ready for this checked resume." if current else
-                                 "Cover letter outdated. Rebuild the resume and review the letter before using it.")
+        from .workflow_support import letter_signature, checked_cover
+
+        current = self._can_export() and checked_cover(
+            record,
+            letter_signature(self._snapshot()),
+            self.result["report"].get("pdf_sha256"),
+        )
+        self.cover_status.setText(
+            "Cover letter ready for this checked resume."
+            if current
+            else "Cover letter outdated. Rebuild the resume and review the letter before using it."
+        )
 
     def create_cover_letter(self):
         if not self._can_export() or self.worker is not None:
@@ -961,7 +1362,9 @@ class MainWindow(QMainWindow):
         company = self.company_input.text().strip()
         title = self.title_input.text().strip()
         if not company or not title:
-            self.status.setText("Enter the company and position in Target job before creating a cover letter.")
+            self.status.setText(
+                "Enter the company and position in Target job before creating a cover letter."
+            )
             self.steps.setCurrentIndex(0)
             return
         dialog = QDialog(self)
@@ -973,28 +1376,49 @@ class MainWindow(QMainWindow):
         if self._current_settings().workflow_mode == "quick-part-time":
             from .cover_letter import quick_draft_text
             from .models import Candidate
+
             selected_path = self.run_dir / "selected.json"
-            chosen = json.loads(selected_path.read_text(encoding="utf-8")) if selected_path.is_file() else []
+            chosen = (
+                json.loads(selected_path.read_text(encoding="utf-8"))
+                if selected_path.is_file()
+                else []
+            )
             if isinstance(chosen, dict):
                 chosen = chosen.get("selected", [])
             selected = [Candidate.model_validate(item) for item in chosen]
-            text = quick_draft_text(self.profile, company, title, self.job.toPlainText(), self.keywords.toPlainText(), self.availability_input.text().strip(), selected=selected)
+            text = quick_draft_text(
+                self.profile,
+                company,
+                title,
+                self.job.toPlainText(),
+                self.keywords.toPlainText(),
+                self.availability_input.text().strip(),
+                selected=selected,
+            )
         else:
-            text = draft_text(checked_profile, company, title, self.keywords.toPlainText())
-        from .workflow_support import input_signature
+            text = draft_text(
+                checked_profile, company, title, self.keywords.toPlainText()
+            )
+        from .workflow_support import letter_signature
+
         previous = self._workspace_metadata.get("cover_letter") or {}
-        if previous.get("input_signature") == input_signature(self._snapshot()):
+        if previous.get("input_signature") == letter_signature(self._snapshot()):
             text = previous.get("text") or text
         editor.setPlainText(text)
         layout.addWidget(editor)
-        controls = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        controls = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel
+        )
         controls.accepted.connect(dialog.accept)
         controls.rejected.connect(dialog.reject)
         layout.addWidget(controls)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         default = str(role_folder(company, title) / "Alnajjar_CoverLetter.pdf")
-        path, _ = QFileDialog.getSaveFileName(self, "Save cover letter PDF", default, "PDF (*.pdf)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save cover letter PDF", default, "PDF (*.pdf)"
+        )
         if not path:
             return
         destination = Path(path)
@@ -1009,12 +1433,18 @@ class MainWindow(QMainWindow):
 
     def _record_cover_letter(self, destination, text):
         import hashlib
-        from .workflow_support import input_signature
+        from .workflow_support import letter_signature
+        from .document_history import remember_cover
+
+        remember_cover(self.run_dir, destination, self._snapshot())
         self._workspace_metadata["cover_letter"] = {
-            "version": 1, "path": str(destination.resolve()), "text": text,
+            "version": 1,
+            "path": str(destination.resolve()),
+            "text": text,
             "pdf_sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
             "resume_sha256": self.result["report"]["pdf_sha256"],
-            "run_id": self.run_dir.name, "input_signature": input_signature(self._snapshot()),
+            "run_id": self.run_dir.name,
+            "input_signature": letter_signature(self._snapshot()),
         }
         if not self.save_workspace():
             return False
@@ -1023,6 +1453,7 @@ class MainWindow(QMainWindow):
 
     def configure_model(self):
         from .desktop_dialogs import edit_settings
+
         updated = edit_settings(self, self._current_settings())
         if updated is not None:
             self.settings = updated
@@ -1031,7 +1462,9 @@ class MainWindow(QMainWindow):
             self.status.setText("Model settings updated.")
 
     def import_resume(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Import resume", "", "Resume or profile files (*.pdf *.docx *.json)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import resume", "", "Resume or profile files (*.pdf *.docx *.json)"
+        )
         if not path:
             return
         incoming = Path(path)
@@ -1039,14 +1472,19 @@ class MainWindow(QMainWindow):
 
         def read_source(progress):
             if incoming.stat().st_size > MAX_BYTES:
-                raise ValueError("Choose a PDF, DOCX or profile JSON smaller than 10 MiB.")
+                raise ValueError(
+                    "Choose a PDF, DOCX or profile JSON smaller than 10 MiB."
+                )
             return import_document(incoming.name, incoming.read_bytes(), settings)
 
         self._start("Reading the source document…", read_source, self._import_finished)
 
     def _import_finished(self, result):
         from .desktop_dialogs import edit_profile
-        mapped = Profile.model_validate(result["profile"]) if result.get("profile") else None
+
+        mapped = (
+            Profile.model_validate(result["profile"]) if result.get("profile") else None
+        )
         warnings = "\n".join(result.get("warnings", []))
         self.status.setText("Review the extracted source and its job assignments.")
         extracted = result.get("text", "")
@@ -1059,6 +1497,7 @@ class MainWindow(QMainWindow):
 
     def edit_source(self):
         from .desktop_dialogs import edit_profile
+
         updated = edit_profile(self, self.profile)
         if updated is not None:
             self.set_profile(updated)
@@ -1066,7 +1505,10 @@ class MainWindow(QMainWindow):
     def _append_fact(self, fact):
         if not fact:
             return False
-        if any(f.role_id == fact.role_id and f.text == fact.text for f in self.profile.facts):
+        if any(
+            f.role_id == fact.role_id and f.text == fact.text
+            for f in self.profile.facts
+        ):
             self.status.setText("That verified fact already exists under this job.")
             return False
         self.profile.facts.append(fact)
@@ -1075,6 +1517,7 @@ class MainWindow(QMainWindow):
 
     def new_fact(self):
         from .desktop_dialogs import add_fact
+
         self._append_fact(add_fact(self, self.profile))
 
     def remove_fact(self):
@@ -1086,10 +1529,15 @@ class MainWindow(QMainWindow):
     def generate_ideas(self):
         role_id = self.idea_role.currentData()
         try:
-            request = IdeaRequest(profile=self.profile.model_copy(deep=True), role_id=role_id,
-                                  job_description=self.job.toPlainText(), keywords=self._keywords(),
-                                  focus=self.idea_topic.text(), settings=self._current_settings(),
-                                  previous=[i["text"] for i in self.ideas.get(role_id, [])][-8:])
+            request = IdeaRequest(
+                profile=self.profile.model_copy(deep=True),
+                role_id=role_id,
+                job_description=self.job.toPlainText(),
+                keywords=self._keywords(),
+                focus=self.idea_topic.text(),
+                settings=self._current_settings(),
+                previous=[i["text"] for i in self.ideas.get(role_id, [])][-8:],
+            )
         except ValueError as exc:
             self.status.setText(str(exc))
             return
@@ -1099,12 +1547,17 @@ class MainWindow(QMainWindow):
             self.ideas[role_id] = (batch["ideas"] + previous)[:24]
             self._dirty = True
             self._show_ideas()
-            self.status.setText(f"{len(batch['ideas'])} fictional examples added. Edit an idea to make it factual.")
+            self.status.setText(
+                f"{len(batch['ideas'])} fictional examples added. Edit an idea to make it factual."
+            )
 
-        self._start("Preparing fictional examples…", lambda progress: brainstorm(request), show)
+        self._start(
+            "Preparing fictional examples…", lambda progress: brainstorm(request), show
+        )
 
     def promote_idea(self):
         from .desktop_dialogs import add_fact
+
         role = self.idea_role.currentData()
         index = self.idea_list.currentRow()
         batch = self.ideas.get(role, [])
@@ -1118,14 +1571,17 @@ class MainWindow(QMainWindow):
         if self.worker or not self.result:
             return
         from .desktop_dialogs import edit_generated_bullets
+
         bullets = self.result["report"].get("inspiration_bullets", [])
         updated = edit_generated_bullets(self, self.profile, bullets)
         if updated:
-            self._build(plan=Plan.model_validate(self.result["plan"]),
-                        draft_edits=updated)
+            self._build(
+                plan=Plan.model_validate(self.result["plan"]), draft_edits=updated
+            )
 
     def review_claims(self):
         from .desktop_dialogs import review_proposals
+
         if not self.result:
             return
         plan = Plan.model_validate(self.result["plan"])
@@ -1144,11 +1600,23 @@ class MainWindow(QMainWindow):
             return
         self._updating = True
         self.update_button.setEnabled(False)
-        self.status.setText("Checking for a Windows update…" if sys.platform == "win32"
-                            else "Checking for an Intel Mac update…")
+        self.status.setText(
+            "Checking for a Windows update…"
+            if sys.platform == "win32"
+            else "Checking for an Intel Mac update…"
+        )
 
         def work():
             try:
+                if os.environ.get("RESUMEFORGE_COMBINED") == "1":
+                    import urllib.request
+
+                    with urllib.request.urlopen(
+                        "http://127.0.0.1:8765/api/updates", timeout=30
+                    ) as response:
+                        combined = json.load(response)
+                    self.update_signals.checked.emit({"combined": True, **combined})
+                    return
                 if sys.platform == "win32":
                     from .windows_updates import check_for_update
                 else:
@@ -1160,25 +1628,48 @@ class MainWindow(QMainWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _update_checked(self, update):
+        if isinstance(update, dict) and update.get("combined"):
+            message = update.get("message") or (
+                "A JobPilot update is available. Use Check for updates in JobPilot to install the combined app."
+                if update.get("available")
+                else "The combined JobPilot and ResumeForge app is up to date."
+            )
+            if update.get("available"):
+                message += " Install from JobPilot's Check for updates button to update both components."
+            self._finish_update(message)
+            QMessageBox.information(self, "JobPilot & ResumeForge updates", message)
+            return
         if update is None:
             self._finish_update("No newer release is available.")
-            message = ("No newer Windows release is published."
-                       if sys.platform == "win32" else "You're running the latest available Intel Mac release.")
+            message = (
+                "No newer Windows release is published."
+                if sys.platform == "win32"
+                else "You're running the latest available Intel Mac release."
+            )
             QMessageBox.information(self, "ResumeForge updates", message)
             return
         size = round(update.size / (1024 * 1024))
-        question = (f"ResumeForge {update.tag} is available ({size} MB).\n\n"
-                    "ResumeForge will download and verify the update, close, install "
-                    "the new version, then reopen your workspace.\n\n"
-                    "Download this update?")
-        answer = QMessageBox.question(self, "ResumeForge update available", question,
-                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                      QMessageBox.StandardButton.Yes)
+        question = (
+            f"ResumeForge {update.tag} is available ({size} MB).\n\n"
+            "ResumeForge will download and verify the update, close, install "
+            "the new version, then reopen your workspace.\n\n"
+            "Download this update?"
+        )
+        answer = QMessageBox.question(
+            self,
+            "ResumeForge update available",
+            question,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
         if answer != QMessageBox.StandardButton.Yes:
             self._finish_update("Update cancelled.")
             return
-        self.status.setText("Downloading and verifying the Windows update…" if sys.platform == "win32"
-                            else "Downloading and verifying the Intel Mac update…")
+        self.status.setText(
+            "Downloading and verifying the Windows update…"
+            if sys.platform == "win32"
+            else "Downloading and verifying the Intel Mac update…"
+        )
 
         def work():
             try:
@@ -1195,21 +1686,29 @@ class MainWindow(QMainWindow):
     def _update_prepared(self, prepared):
         if sys.platform == "win32":
             from .windows_updates import install_after_exit
+
             move = f"\n\nInstall location:\n{prepared.target_dir}"
             verification = "The update passed SHA-256 integrity verification."
         else:
             from .mac_updates import install_after_exit
-            move = (f"\n\nThis copy is in a protected location. The updated version will "
-                    f"be installed at:\n{prepared.destination_app}"
-                    if prepared.installed_app != prepared.destination_app else "")
+
+            move = (
+                f"\n\nThis copy is in a protected location. The updated version will "
+                f"be installed at:\n{prepared.destination_app}"
+                if prepared.installed_app != prepared.destination_app
+                else ""
+            )
             verification = "The update passed integrity and app-signature checks."
         answer = QMessageBox.question(
-            self, "Ready to install", verification
-            + move + "\n\nClose ResumeForge and install it now?",
+            self,
+            "Ready to install",
+            verification + move + "\n\nClose ResumeForge and install it now?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes)
+            QMessageBox.StandardButton.Yes,
+        )
         if answer != QMessageBox.StandardButton.Yes:
             import shutil
+
             shutil.rmtree(prepared.temp_dir, ignore_errors=True)
             self._finish_update("Update downloaded but installation was cancelled.")
             return
@@ -1237,16 +1736,24 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self.worker is not None:
-            answer = QMessageBox.question(self, "Close ResumeForge?", "A task is still running. Close the app now?",
-                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                          QMessageBox.StandardButton.No)
+            answer = QMessageBox.question(
+                self,
+                "Close ResumeForge?",
+                "A task is still running. Close the app now?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
         if self._dirty and not self.save_workspace():
-            answer = QMessageBox.question(self, "Workspace could not be saved", "Close without saving the current edits?",
-                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                          QMessageBox.StandardButton.No)
+            answer = QMessageBox.question(
+                self,
+                "Workspace could not be saved",
+                "Close without saving the current edits?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
