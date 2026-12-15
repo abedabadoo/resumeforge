@@ -1,13 +1,11 @@
 """Hold-out tests for the Skills section across unrelated occupations."""
-import tempfile
 import unittest
-from pathlib import Path
 
 from resumeforge.engine import _fit_reconciled_skills
 from resumeforge.layout import Typesetter
 from resumeforge.models import Bullet, Candidate, Keyword, ModelSettings, Plan, Profile, Role, RunRequest
-from resumeforge.planning import rank_skills, selected_skills
-from resumeforge.skills import choices, select_skills
+from resumeforge.planning import selected_skills
+from resumeforge.skills import select_skills
 
 
 SECURITY_POSTING = """Security Automation Engineer

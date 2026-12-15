@@ -41,10 +41,10 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[desktop]' 'pyinstaller>=6.10,<7'
+          python -m pip install -e '.[desktop]' 'pyinstaller>=6.10,<7' pytest
 
       - name: Run Python unit tests
-        run: python -m unittest discover -s tests -v
+        run: python -m pytest tests -q
 
       - name: Ensure a matched OpenSSL 3 runtime for the Mac bundle
         run: |

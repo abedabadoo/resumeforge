@@ -13,7 +13,7 @@ import pdfplumber
 from resumeforge.engine import run
 from resumeforge.job_analysis import Reading, Requirement, analyze_posting
 from resumeforge.layout import clean
-from resumeforge.models import Bullet, Keyword, ModelSettings, Plan, Profile, Role, RunRequest
+from resumeforge.models import Keyword, ModelSettings, Plan, Profile, RunRequest
 from resumeforge.planning import selected_skills
 from resumeforge.priorities import passages
 

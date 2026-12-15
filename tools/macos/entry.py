@@ -56,6 +56,8 @@ def _smoke_test() -> int:
             raise RuntimeError("The installed Mac app has no usable update control")
         window.close()
         app.processEvents()
+        from resumeforge.package_checks import check_quick_documents
+        check_quick_documents(Path(folder) / "quick-package-check")
     _record("Packaged UI smoke test passed")
     print("ResumeForge packaged desktop smoke test passed", flush=True)
     return 0

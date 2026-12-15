@@ -25,6 +25,16 @@ QT_PLUGINS = {"qwindows.dll", "qoffscreen.dll", "qminimal.dll", "qmodernwindowss
               "qcertonlybackend.dll", "qnetworklistmanager.dll"}
 
 
+def build_identity():
+    import tomllib
+    version = tomllib.loads((PROJECT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    revision = os.environ.get("GITHUB_SHA", "")
+    if not revision:
+        result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=PROJECT, capture_output=True, text=True)
+        revision = result.stdout.strip() if result.returncode == 0 else "development"
+    return {"version": version, "revision": revision, "platform": "windows-x64"}
+
+
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -107,7 +117,8 @@ def verify(stage):
             if f.read(6) != b"PE\0\0\x64\x86":
                 raise ValueError(f"Expected an x64 executable: {file}")
     for name in ("desktop.py", "desktop_window.py", "windows_updates.py",
-                 "windows_update_helper.ps1", "fonts/LiberationSans-Regular.ttf", "data/abu.profile.json"):
+                 "windows_update_helper.ps1", "fonts/LiberationSans-Regular.ttf", "data/abu.profile.json",
+                 "quick_workflow.py", "quick_analysis.py", "profile_sync.py", "build_info.json"):
         if not (lib / "resumeforge" / name).is_file():
             raise ValueError(f"Missing application resource: {name}")
 
@@ -158,6 +169,8 @@ def main():
         shutil.copytree(PROJECT / "resumeforge", app,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "*.profile.json"))
         shutil.copyfile(args.starter_profile, app / "data" / "abu.profile.json")
+        identity = build_identity()
+        (app / "build_info.json").write_text(json.dumps(identity, indent=2), encoding="utf-8")
         shutil.copytree(PROJECT / "licenses", runtime / "licenses")
         if (HERE / "licenses").is_dir():
             shutil.copytree(HERE / "licenses", runtime / "licenses", dirs_exist_ok=True)
@@ -172,7 +185,7 @@ def main():
         if args.makensis:
             setup = out / "ResumeForge-Setup-x64.exe"
             prefix = "/" if os.name == "nt" else "-"
-            subprocess.run([args.makensis, prefix + "V2", f"{prefix}DSTAGE_FILES={stage / '*'}",
+            subprocess.run([args.makensis, prefix + "V2", f"{prefix}DSTAGE_FILES={stage / '*'}", f"{prefix}DRF_VERSION={identity['version']}",
                             f"{prefix}DOUT_FILE={setup}", str(HERE / "installer.nsi")], check=True)
             results.append(setup)
         for file in results:

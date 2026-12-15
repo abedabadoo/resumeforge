@@ -23,9 +23,9 @@ class NonITTailoringTests(unittest.TestCase):
         for posting, expected in cases:
             with self.subTest(posting=posting):
                 self.assertTrue(non_it_posting(posting))
-                self.assertIn(expected, select_skills(self.profile, [], posting))
-                self.assertNotIn("AWS", select_skills(self.profile, [], posting))
-                self.assertNotIn("Kubernetes", [item.label for item in choices(self.profile, [], posting)])
+                self.assertIn(expected, select_skills(self.profile, [], posting, workflow_mode="quick-part-time"))
+                self.assertNotIn("AWS", select_skills(self.profile, [], posting, workflow_mode="quick-part-time"))
+                self.assertNotIn("Kubernetes", [item.label for item in choices(self.profile, [], posting, workflow_mode="quick-part-time")])
 
     def test_technical_and_blank_postings_retain_existing_path(self):
         self.assertFalse(non_it_posting("Cloud Security Engineer\nMaintain AWS and Kubernetes."))

@@ -185,6 +185,8 @@ def main():
     print(f"Testing Qt platform {app.platformName()} with Python {sys.version.split()[0]}", flush=True)
     with tempfile.TemporaryDirectory(prefix="ResumeForge test ") as folder:
         check_builds(app, Path(folder))
+        from resumeforge.package_checks import check_quick_documents
+        check_quick_documents(Path(folder) / "quick-package-check")
 
 
 if __name__ == "__main__":

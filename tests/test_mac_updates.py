@@ -1,5 +1,4 @@
 """A Mac updater must never trust unchecked assets or unsafe extracted paths."""
-import hashlib
 from pathlib import Path
 import plistlib
 import stat

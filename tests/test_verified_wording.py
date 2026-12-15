@@ -5,8 +5,8 @@ from unittest.mock import patch
 import json
 from resumeforge import laptop
 from resumeforge.engine import run
-from resumeforge.models import Candidate, ModelSettings, Profile, RunRequest
-from resumeforge.planning import build_plan, _grounding_issues
+from resumeforge.models import ModelSettings, Profile, RunRequest
+from resumeforge.planning import build_plan
 from resumeforge.wording import verified_material
 
 APP=Path(__file__).resolve().parents[1]

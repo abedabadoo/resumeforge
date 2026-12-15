@@ -118,6 +118,7 @@ class Plan(Model):
 
 
 class ModelSettings(Model):
+    workflow_mode: Literal["professional", "quick-part-time"] = "professional"
     draft_mode: Literal["inspiration", "grounded"] = "inspiration"
     wording_policy: Literal["rewrite", "verified"] = "rewrite"
     strategy: Literal["full", "laptop"] = "full"
