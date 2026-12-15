@@ -1,4 +1,4 @@
-# Workflow quality release — 0.4.7
+# Workflow quality release — 0.4.8
 
 Professional generation remains the default. Quick Part-Time is an explicit,
 workspace-specific mode; changing a posting's wording cannot silently change
@@ -36,3 +36,5 @@ using it. A sparse verified source may produce a short page. The original report
 Contrast failure PDF was unavailable; the posting/parser and unsafe claim failures
 were reproduced using the supplied handoff and synthetic regression cases. Native
 macOS validation runs in CI; no Mac installation is performed from Windows.
+
+Final cross-repository regression also preserves the existing product-name guard: evidence of GitHub Actions does not invent separate GitHub and Actions skills.
